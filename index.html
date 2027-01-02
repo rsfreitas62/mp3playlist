@@ -1,6 +1,6 @@
 <html lang="en">
 <head>
-  <!-- Viewer_MP3_RSF_v5.431 -->
+  <!-- Viewer_MP3_RSF_v5.432 -->
   <meta charset="utf-8"/>
   <meta http-equiv="cache-control" content="no-cache, no-store, must-revalidate"/>
   <meta http-equiv="pragma" content="no-cache"/>
@@ -723,15 +723,27 @@ function escapeHtml(s) {
     ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
-function highlight(s, q) {
-  if (!q) return escapeHtml(s);
-  const re = new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + ')', 'gi');
+// Split search into words and quoted phrases (including smart quotes).
+function searchTerms(q) {
+  const terms = [];
+  const re = /["“]([^"”]*)(?:["”]|$)|([^\s"“”]+)/g;
+  let match;
+  while ((match = re.exec(q)) !== null) {
+    const term = (match[1] !== undefined ? match[1] : match[2]).trim();
+    if (term) terms.push(term.toLowerCase());
+  }
+  return terms;
+}
+
+function highlight(s, re) {
+  if (!re) return escapeHtml(s);
   return String(s).split(re).map((part, i) => i % 2 ? '<mark>' + escapeHtml(part) + '</mark>' : escapeHtml(part)).join('');
 }
 
 function renderRows(from, to) {
   const frag = document.createDocumentFragment();
-  const q    = searchTerm;
+  const terms = searchTerms(searchTerm).sort((a, b) => b.length - a.length);
+  const q = terms.length ? new RegExp('(' + terms.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi') : null;
   for (let i = from; i < to && i < filteredRows.length; i++) {
     const r  = filteredRows[i];
     const tr = document.createElement('tr');
@@ -779,12 +791,14 @@ new IntersectionObserver(entries => {
 
 // ── Filter & Sort ──────────────────────────────────────────
 function applyFilters() {
-  const q    = searchTerm.toLowerCase().trim();
+  const terms = searchTerms(searchTerm);
   const qCol = colFilter;
-  filteredRows = q
-    ? ALL_DATA.filter(r => qCol >= 0
-        ? (r[qCol]||'').toLowerCase().includes(q)
-        : r.some(c => (c||'').toLowerCase().includes(q)))
+  filteredRows = terms.length
+    ? ALL_DATA.filter(r => {
+        const cells = qCol >= 0 ? [r[qCol]] : r;
+        const values = cells.map(c => (c||'').toLowerCase());
+        return terms.every(t => values.some(c => c.includes(t)));
+      })
     : ALL_DATA.slice();
   if (sortCol >= 0 && sortDir !== 0) sortRows();
   renderAll();
